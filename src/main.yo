@@ -49,7 +49,7 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
   );
 
   // Find first space — separates method from path
-  sp1_opt := request_line.index_of(` `);
+  sp1_opt := request_line.find(` `);
   cond(
     sp1_opt.is_none() => {
       return(.Err(`Invalid request line: no method`));
@@ -61,7 +61,7 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
 
   // Find second space — separates path from version
   rest := request_line.substring(sp1 + usize(1), request_line.len());
-  sp2_opt := rest.index_of(` `);
+  sp2_opt := rest.find(` `);
   cond(
     sp2_opt.is_none() => {
       return(.Err(`Invalid request line: no path`));
@@ -97,7 +97,7 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
         break;
       },
       true => {
-        colon_opt := hline.index_of(`:`);
+        colon_opt := hline.find(`:`);
         cond(
           colon_opt.is_some() => {
             colon := colon_opt.unwrap();

@@ -2,12 +2,12 @@
 //
 // Demonstrates:
 //   - Async/await with Io effect
-//   - Exception handling via algebraic effects
+//   - Error handling with `Result` and `try`
 //   - TCP networking (TcpListener, TcpStream)
 //   - String processing and HTTP parsing
 { TcpListener, TcpStream } :: import("std/net/tcp");
 { SocketAddr, IpAddr } :: import("std/net/addr");
-{ Error, AnyError, Exception, IoExn } :: import("std/error");
+{ IoError } :: import("std/sys/errors");
 { HttpMethod, HttpHeader, HttpRequest, HttpResponse, StatusCode } :: import("std/http/http");
 { ArrayList } :: import("std/collections/array-list");
 { String } :: import("std/string");
@@ -203,16 +203,23 @@ route :: (fn(req : &HttpRequest) -> String)(
 // Connection Handler
 // ============================================================================
 // Read a request from the stream, parse it, route it, and send the response.
-handle_connection :: (fn(sink(stream) : TcpStream, io : Io, exn : &Exception) -> Impl(Future(unit, IoExn)))(
-  io.async(e => {
+handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Result(unit, IoError), Io)))(
+  io.async((io : Io) => {
     // Read raw bytes
     buf := (*u8)(malloc(BUF_SIZE).unwrap());
-    n := e.io.await(stream.read(buf, BUF_SIZE, e.io), e);
+    n := match(
+      io.await(stream.read(buf, BUF_SIZE, io), io),
+      .Ok(n) => n,
+      .Err(err) => {
+        free(.Some((*void)(buf)));
+        return(.Err(err))
+      }
+    );
 
     cond(
       (n == usize(0)) => {
         free(.Some((*void)(buf)));
-        e.io.await(stream.close(e.io), e);
+        try(io.await(stream.close(io), io));
       },
       true => {
         // Build String from raw bytes
@@ -240,10 +247,11 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io, exn : &Exception) ->
         );
 
         // Send response
-        e.io.await(stream.write_string(&response, e.io), e);
-        e.io.await(stream.close(e.io), e);
+        try(io.await(stream.write_string(&response, io), io));
+        try(io.await(stream.close(io), io));
       }
     );
+    .Ok(())
   })
 );
 
@@ -251,34 +259,32 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io, exn : &Exception) ->
 // Main — Start the Server
 // ============================================================================
 main :: (fn(io : Io) -> unit)({
-  exn := Exception(
-    throw : (
-      err -> {
-        println(`Server error`);
-        unwind(());
-      }
-    )
-  );
-  e := IoExn(io : io, exn : exn);
-
   addr := SocketAddr.any(PORT);
-  listener := io.await(TcpListener.bind(addr, io), e);
+  listener := match(
+    io.await(TcpListener.bind(addr, io), io),
+    .Ok(listener) => listener,
+    .Err(err) => {
+      println(`Server error: ${err}`);
+      return(())
+    }
+  );
   port := PORT;
   println(`Listening on http://0.0.0.0:${port}`);
 
   // Accept loop
   while(true, {
-    stream := io.await(listener.accept(io), e);
-    // Per-connection error handler: log and continue, don't crash the server
-    conn_exn := Exception(
-      throw : (
-        err -> {
-          println(`Connection error`);
-          unwind(());
-        }
-      )
-    );
-    io.await(handle_connection(stream, io, &conn_exn), e);
+    match(
+      io.await(listener.accept(io), io),
+      .Ok(stream) => {
+        // Per-connection error handling: log and continue, don't crash the server
+        match(
+          io.await(handle_connection(stream, io), io),
+          .Ok(_) => (),
+          .Err(err) => println(`Connection error: ${err}`)
+        )
+      },
+      .Err(err) => println(`Accept error: ${err}`)
+    )
   });
 });
 

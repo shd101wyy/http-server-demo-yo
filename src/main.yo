@@ -40,7 +40,7 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
   );
 
   // Parse request line: "GET /path HTTP/1.1"
-  request_line := lines.get_cloned(usize(0)).unwrap();
+  request_line := lines.get(usize(0)).cloned().unwrap();
   cond(
     request_line.is_empty() => {
       return(.Err(`Empty request line`));
@@ -84,13 +84,13 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
     }
   );
 
-  mut(req) := HttpRequest.new(method, &path);
+  mut(req) := HttpRequest.new(method, path.as_str());
 
   // Parse headers
   mut(j) := usize(1);
   mut(body_start) := lines.len();
   while(j < lines.len(), j = (j + usize(1)), {
-    hline := lines.get_cloned(j).unwrap();
+    hline := lines.get(j).cloned().unwrap();
     cond(
       hline.is_empty() => {
         body_start = (j + usize(1));
@@ -103,7 +103,7 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
             colon := colon_opt.unwrap();
             hname := hline.substring(usize(0), colon).trim();
             hval := hline.substring(colon + usize(1), hline.len()).trim();
-            req.set_header(&hname, &hval);
+            req.set_header(hname.as_str(), hval.as_str());
           },
           true => ()
         );
@@ -114,12 +114,12 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
   // Parse body (if present)
   cond(
     (body_start < lines.len()) => {
-      mut(body) := lines.get_cloned(body_start).unwrap();
+      mut(body) := lines.get(body_start).cloned().unwrap();
       mut(m) := (body_start + usize(1));
       while(m < lines.len(), m = (m + usize(1)), {
         body = `${body}\r\n${lines(m)}`;
       });
-      req.set_body(&body);
+      req.set_body(body.as_str());
     },
     true => ()
   );
@@ -176,7 +176,7 @@ handle_echo :: (fn(req : &HttpRequest) -> String)({
   headers := req.headers.entries();
   mut(i) := usize(0);
   while(i < headers.len(), i = (i + usize(1)), {
-    h := headers.get_cloned(i).unwrap();
+    h := headers.get(i).cloned().unwrap();
     body = `${body}<tr><td>${h.name}</td><td>${h.value}</td></tr>`;
   });
 

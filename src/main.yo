@@ -203,12 +203,12 @@ route :: (fn(req : &HttpRequest) -> String)(
 // Connection Handler
 // ============================================================================
 // Read a request from the stream, parse it, route it, and send the response.
-handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Result(unit, IoError), Io)))(
+handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Result(unit, IoError))))(
   io.async((io : Io) => {
     // Read raw bytes
     buf := (*u8)(malloc(BUF_SIZE).unwrap());
     n := match(
-      io.await(stream.read(buf, BUF_SIZE, io), io),
+      io.await(stream.read(buf, BUF_SIZE, io)),
       .Ok(n) => n,
       .Err(err) => {
         free(.Some((*void)(buf)));
@@ -219,7 +219,7 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Resul
     cond(
       (n == usize(0)) => {
         free(.Some((*void)(buf)));
-        try(io.await(stream.close(io), io));
+        try(io.await(stream.close(io)));
       },
       true => {
         // Build String from raw bytes
@@ -247,8 +247,8 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Resul
         );
 
         // Send response
-        try(io.await(stream.write_string(&response, io), io));
-        try(io.await(stream.close(io), io));
+        try(io.await(stream.write_string(&response, io)));
+        try(io.await(stream.close(io)));
       }
     );
     .Ok(())
@@ -261,7 +261,7 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Resul
 main :: (fn(io : Io) -> unit)({
   addr := SocketAddr.any(PORT);
   listener := match(
-    io.await(TcpListener.bind(addr, io), io),
+    io.await(TcpListener.bind(addr, io)),
     .Ok(listener) => listener,
     .Err(err) => {
       println(`Server error: ${err}`);
@@ -274,11 +274,11 @@ main :: (fn(io : Io) -> unit)({
   // Accept loop
   while(true, {
     match(
-      io.await(listener.accept(io), io),
+      io.await(listener.accept(io)),
       .Ok(stream) => {
         // Per-connection error handling: log and continue, don't crash the server
         match(
-          io.await(handle_connection(stream, io), io),
+          io.await(handle_connection(stream, io)),
           .Ok(_) => (),
           .Err(err) => println(`Connection error: ${err}`)
         )

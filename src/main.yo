@@ -12,8 +12,6 @@
 { ArrayList } :: import("std/collections/array-list");
 { String } :: import("std/string");
 { println } :: import("std/fmt");
-{ GlobalAllocator } :: import("std/allocator");
-{ malloc, free } :: GlobalAllocator;
 { snprintf } :: import("std/libc/stdio");
 
 pragma(Pragma.AllowUnsafe);
@@ -31,7 +29,7 @@ BUF_SIZE :: usize(4096);
 // Parses the request line (method, path, version) and headers.
 // Returns Result(HttpRequest, String).
 parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
-  lines := raw.split(`\r\n`);
+  lines := raw.split("\r\n").map(line => line.to_owned()).collect(ArrayList(String));
   cond(
     (lines.len() == usize(0)) => {
       return(.Err(`Empty request`));
@@ -101,9 +99,9 @@ parse_request :: (fn(raw : &String) -> Result(HttpRequest, String))({
         cond(
           colon_opt.is_some() => {
             colon := colon_opt.unwrap();
-            hname := hline.substring(usize(0), colon).trim();
-            hval := hline.substring(colon + usize(1), hline.len()).trim();
-            req.set_header(hname.as_str(), hval.as_str());
+            hname := hline.substring(usize(0), colon);
+            hval := hline.substring(colon + usize(1), hline.len());
+            req.set_header(hname.trim(), hval.trim());
           },
           true => ()
         );
@@ -203,32 +201,24 @@ route :: (fn(req : &HttpRequest) -> String)(
 // Connection Handler
 // ============================================================================
 // Read a request from the stream, parse it, route it, and send the response.
-handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Result(unit, IoError))))(
+handle_connection :: (fn(stream : TcpStream, io : Io) -> Impl(Future(Result(unit, IoError))))(
   io.async((io : Io) => {
-    // Read raw bytes
-    buf := (*u8)(malloc(BUF_SIZE).unwrap());
+    // Read raw bytes: one read into a zeroed buffer
+    mut(bytes) := ArrayList(u8).with_capacity(BUF_SIZE);
+    bytes.resize_with_byte(BUF_SIZE, int(0));
     n := match(
-      io.await(stream.read(buf, BUF_SIZE, io)),
+      io.await(stream.read(&mut bytes.*, io)),
       .Ok(n) => n,
-      .Err(err) => {
-        free(.Some((*void)(buf)));
-        return(.Err(err))
-      }
+      .Err(err) => return(.Err(err))
     );
 
     cond(
       (n == usize(0)) => {
-        free(.Some((*void)(buf)));
         try(io.await(stream.close(io)));
       },
       true => {
-        // Build String from raw bytes
-        mut(bytes) := ArrayList(u8).new();
-        mut(i) := usize(0);
-        while(i < n, i = (i + usize(1)), {
-          bytes.push((buf.add(i)).*);
-        });
-        free(.Some((*void)(buf)));
+        // Build String from the bytes read
+        bytes.truncate(n);
         raw := String.from_bytes(bytes);
 
         // Parse and route
@@ -247,7 +237,7 @@ handle_connection :: (fn(sink(stream) : TcpStream, io : Io) -> Impl(Future(Resul
         );
 
         // Send response
-        try(io.await(stream.write_string(&response, io)));
+        try(io.await(stream.write_all(response.as_bytes(), io)));
         try(io.await(stream.close(io)));
       }
     );

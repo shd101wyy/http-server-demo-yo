@@ -137,12 +137,12 @@ serialize_response :: (fn(status : i32, content_type : &String, body : &String) 
   // Format Content-Length as string
   len_buf := Array(u8, usize(16)).fill(u8(0));
   unsafe(snprintf((*char)(addr_of(len_buf(usize(0)))), usize(16), "%d", i32(body_len)));
-  len_str := String.from_cstr(addr_of(len_buf(usize(0)))).unwrap();
+  len_str := unsafe(String.from_cstr(addr_of(len_buf(usize(0))))).unwrap();
 
   // Format status code as string
   code_buf := Array(u8, usize(8)).fill(u8(0));
   unsafe(snprintf((*char)(addr_of(code_buf(usize(0)))), usize(8), "%d", status));
-  code_str := String.from_cstr(addr_of(code_buf(usize(0)))).unwrap();
+  code_str := unsafe(String.from_cstr(addr_of(code_buf(usize(0))))).unwrap();
 
   `HTTP/1.1 ${code_str} ${status_text}\r\nContent-Type: ${content_type}\r\nContent-Length: ${len_str}\r\nConnection: close\r\n\r\n${body}`
 });
